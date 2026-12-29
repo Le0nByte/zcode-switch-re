@@ -19,9 +19,6 @@ jobs:
             bundles: nsis
           - os: macos-latest
             bundles: dmg
-          - os: macos-latest
-            bundles: dmg
-            rust_target: x86_64-apple-darwin
           - os: ubuntu-22.04
             bundles: deb,appimage
 
@@ -57,8 +54,10 @@ jobs:
           node-version: 20
 
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.rust_target }}
+
+      - name: Add macOS Rust targets
+        if: runner.os == 'macOS'
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -67,14 +66,15 @@ jobs:
       - name: Install frontend deps
         run: npm ci
 
-      - name: Build Tauri & upload release assets
+      - name: Build Tauri macOS arm64 & upload release assets
+        if: runner.os == 'macOS'
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: 'Z·SWITCH Community ${{ github.ref_name }}'
-          releaseBody: |
+          releaseBody: &release_body |
             见 [README](https://github.com/${{ github.repository }}/blob/main/README.md) 了解完整功能。
 
             ## 本次更新
@@ -96,7 +96,33 @@ jobs:
             SHA-256 校验和见各 `checksums-*.txt`。
           releaseDraft: false
           prerelease: ${{ contains(github.ref_name, '-') }}
-          args: --bundles ${{ matrix.bundles }} ${{ matrix.rust_target && format('--target {0}', matrix.rust_target) || '' }}
+          args: --bundles dmg --target aarch64-apple-darwin
+
+      - name: Build Tauri macOS x64 & upload release assets
+        if: runner.os == 'macOS'
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: 'Z·SWITCH Community ${{ github.ref_name }}'
+          releaseBody: *release_body
+          releaseDraft: false
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          args: --bundles dmg --target x86_64-apple-darwin
+
+      - name: Build Tauri & upload release assets
+        if: runner.os != 'macOS'
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: 'Z·SWITCH Community ${{ github.ref_name }}'
+          releaseBody: *release_body
+          releaseDraft: false
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          args: --bundles ${{ matrix.bundles }}
 
       - name: Upload dependency manifest
         shell: bash
