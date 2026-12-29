@@ -8,6 +8,7 @@ import { createRequestQueue } from "./request-queue.js";
 import { createAutoClaimScheduler } from "./auto-claim-scheduler.js";
 import { createScheduledClaim } from "./claim-schedule.js";
 import { createClaimResultWaiter } from "./claim-result.js";
+import { createClaimNotificationRound as createClaimNotificationRoundFactory } from "./claim-notifications.js";
 
 const $app = document.getElementById("app");
 const isMac = /Macintosh|MacIntel/.test(navigator.userAgent);
@@ -162,6 +163,15 @@ function refreshEligibility(id) {
 }
 
 let claimWaiter = null;
+function createClaimNotificationRound() {
+  return createClaimNotificationRoundImpl({
+    send: (summary) => invoke("notification_send_claim_summary", { summary }),
+    onError: (error) => toast(t("s.notifyFailed", { err: stripErr(error) }), "warn"),
+  });
+}
+
+const createClaimNotificationRoundImpl = createClaimNotificationRoundFactory;
+
 function waitForClaimResult(accountId, claimId, timeoutMs = 90000) {
   const waiter = createClaimResultWaiter({ accountId, claimId, timeoutMs });
   claimWaiter = waiter;
@@ -169,11 +179,18 @@ function waitForClaimResult(accountId, claimId, timeoutMs = 90000) {
   return waiter.promise;
 }
 
-async function performClaim(id, plan, auto = false, timeoutMs = 90000) {
+async function performClaim(id, plan, auto = false, timeoutMs = 90000, onConfirmed = null) {
   const claimId = crypto.randomUUID();
   // Register before opening the WebView: setup can fail (or verification can
   // finish) before claim_start returns to this window.
   const result = waitForClaimResult(id, claimId, timeoutMs);
+  if (onConfirmed) {
+    result.then((outcome) => {
+      if (outcome && outcome.ok !== false && typeof outcome.planName === "string" && outcome.planName.trim()) {
+        onConfirmed(outcome);
+      }
+    });
+  }
   try {
     await invoke("claim_start", { id, planId: plan.plan_id, auto, claimId });
   } catch (e) {
@@ -562,7 +579,11 @@ const actions = {
     if (!plan) { toast(t("m.noClaimable"), "warn"); return; }
     claimActive = true;
     try {
-      const r = await performClaim(id, plan);
+      const r = await performClaim(id, plan, false, 90000, (outcome) => {
+        const round = createClaimNotificationRound();
+        round.add(outcome);
+        round.flush();
+      });
       if (!r) {
         claimFailures[id] = t("m.claimTimeout");
         toast(t("m.claimTimeout"), "warn");
@@ -584,6 +605,7 @@ const actions = {
     if (claimActive || claimAllRunning || refreshClaim.running) return;
     claimAllRunning = true;
     claimActive = true;
+    const round = createClaimNotificationRound();
     try {
       for (let i = 0; i < ids.length; i++) {
         const id = ids[i];
@@ -591,7 +613,7 @@ const actions = {
         const name = state.accounts.find((a) => a.id === id)?.name || id;
         let r;
         try {
-          r = await performClaim(id, plan, false, 120000);
+          r = await performClaim(id, plan, false, 120000, (outcome) => round.add(outcome));
         } catch (e) {
           toast(t("m.claimAccountErr", { name, err: stripErr(e) }), "err");
           continue;
@@ -600,6 +622,7 @@ const actions = {
         if (i < ids.length - 1) await new Promise((res) => setTimeout(res, 1200));
       }
     } finally {
+      round.flush();
       claimAllRunning = false;
       claimActive = false;
       if (!uiLocked()) render();
@@ -722,6 +745,7 @@ async function autoClaimTick(options = {}) {
     return { claimed: 0, plans: 0, skipped: 0 };
   }
   autoClaimRunning = true; claimActive = true; autoAbortRequested = false;
+  const round = createClaimNotificationRound();
   let roundClaimed = 0, roundSkipped = 0, plansSeen = 0;
   if (!uiLocked()) render();
   try {
@@ -750,7 +774,7 @@ async function autoClaimTick(options = {}) {
         if (!plan) break;
         let r;
         try {
-          r = await performClaim(id, plan, true, AUTO_CLAIM_WAIT_MS);
+          r = await performClaim(id, plan, true, AUTO_CLAIM_WAIT_MS, (outcome) => round.add(outcome));
         } catch (e) {
           autoClaimCooldown[id] = Date.now() + AUTO_CLAIM_INTERVAL_MS;
           break;
@@ -773,6 +797,7 @@ async function autoClaimTick(options = {}) {
       await new Promise((res) => setTimeout(res, AUTO_CLAIM_ACCT_GAP_MS));
     }
   } finally {
+    round.flush();
     autoClaimRunning = false; claimActive = false;
     if (state?.auto_claim || scheduled) lastAutoRound = { at: Date.now(), claimed: roundClaimed, skipped: roundSkipped, scheduled };
     if (!uiLocked()) render();

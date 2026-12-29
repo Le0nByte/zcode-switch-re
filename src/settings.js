@@ -18,6 +18,7 @@ let updatePhase = "checking";
 let updateError = "";
 let updateDetail = "";
 let updateBusy = false;
+let notificationStatus = [];
 
 function updateStatusText() {
   if (updateDetail) return updateDetail;
@@ -50,6 +51,8 @@ async function runCheck(manual) {
 async function refresh() {
   state = await invoke("get_state");
   autostart = await invoke("autostart_status").catch(() => false);
+  notificationStatus = await invoke("notification_status").catch(() => []);
+  if (!Array.isArray(notificationStatus)) notificationStatus = [];
   if (state?.language) init(state.language);
 }
 
@@ -284,6 +287,46 @@ const actions = {
       toast(t("s.gwSolverSaved"));
     });
   },
+
+  async saveNotification(channel) {
+    const fields = {
+      dingtalk: { webhookUrl: ".notify-dingtalk-webhook", signSecret: ".notify-dingtalk-secret" },
+      pushplus: { token: ".notify-pushplus-token" },
+      qq: { appId: ".notify-qq-app-id", appSecret: ".notify-qq-app-secret", targetOpenid: ".notify-qq-openid", targetKind: ".notify-qq-target" },
+    }[channel];
+    if (!fields) return;
+    const credentials = Object.fromEntries(Object.entries(fields).map(([key, selector]) => [key, document.querySelector(selector)?.value || ""]));
+    if (channel === "qq" && !credentials.targetKind) credentials.targetKind = null;
+    await guard(async () => {
+      notificationStatus = await invoke("notification_save", { channel, credentials });
+      toast(t("s.notifySaved"));
+      render();
+    });
+  },
+
+  async toggleNotification(channel) {
+    const current = notificationStatus.find((item) => item.channel === channel)?.enabled || false;
+    await guard(async () => {
+      notificationStatus = await invoke("notification_set_enabled", { channel, enabled: !current });
+      render();
+    });
+  },
+
+  async testNotification(channel) {
+    await guard(async () => {
+      await invoke("notification_test", { channel });
+      toast(t("s.notifyTestSent"));
+    });
+  },
+
+  async clearNotification(channel) {
+    if (!confirm(t("s.notifyClearConfirm"))) return;
+    await guard(async () => {
+      notificationStatus = await invoke("notification_clear", { channel });
+      toast(t("s.notifyCleared"));
+      render();
+    });
+  },
 };
 
 const toggle = (on, onclickAttr, label, desc, disabled = false) => `
@@ -317,6 +360,30 @@ function schedHint(s) {
     weekday: "short", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit",
   });
   return t("s.schedNext", { time: when });
+}
+
+function notificationCard(channel, status = {}) {
+  const labels = {
+    dingtalk: ["s.notifyDingTalk", "s.notifyDingTalkDesc"],
+    pushplus: ["s.notifyPushPlus", "s.notifyPushPlusDesc"],
+    qq: ["s.notifyQq", "s.notifyQqDesc"],
+  }[channel];
+  if (!labels) return "";
+  const field = (className, type, label, placeholder = "") =>
+    `<label class="notify-field"><span>${t(label)}</span><input class="${className}" type="${type}" autocomplete="off" placeholder="${t(placeholder)}"></label>`;
+  const fields = channel === "dingtalk"
+    ? `${field("notify-dingtalk-webhook", "url", "s.notifyDingTalkWebhook")}\n${field("notify-dingtalk-secret", "password", "s.notifyDingTalkSecret")}`
+    : channel === "pushplus"
+      ? field("notify-pushplus-token", "password", "s.notifyPushPlusToken")
+      : `${field("notify-qq-app-id", "text", "s.notifyQqAppId")}\n${field("notify-qq-app-secret", "password", "s.notifyQqAppSecret")}\n${field("notify-qq-openid", "text", "s.notifyQqOpenId", "s.notifyQqOpenIdHint")}\n<label class="notify-field"><span>${t("s.notifyQqTarget")}</span><select class="notify-qq-target">${status.configured ? `<option value="" selected>${t("s.notifyQqKeepTarget")}</option>` : ""}<option value="c2c">${t("s.notifyQqC2c")}</option><option value="group">${t("s.notifyQqGroup")}</option></select></label>`;
+  return `<div class="notify-card" data-notify-channel="${channel}">
+    <div class="notify-head"><div><div class="tog-label">${t(labels[0])}</div><div class="tog-desc">${t(labels[1])}</div></div>
+      <button class="toggle${status.enabled ? " on" : ""}" role="switch" aria-checked="${!!status.enabled}" click="actions.toggleNotification('${channel}')"><span class="knob"></span></button></div>
+    <div class="notify-status">${status.available === false ? t("s.notifyUnavailable") : status.configured ? t("s.notifyConfigured") : ""}</div>
+    ${fields}
+    <div class="notify-actions"><button class="btn-ghost" click="actions.saveNotification('${channel}')">${t("s.notifySave")}</button><button class="btn-ghost" click="actions.testNotification('${channel}')">${t("s.notifyTest")}</button><button class="btn-ghost" click="actions.clearNotification('${channel}')">${t("s.notifyClear")}</button></div>
+    <div class="hint">${t("s.notifyTestHint")}</div>
+  </div>`;
 }
 
 function render() {
@@ -358,6 +425,11 @@ function render() {
           </span>
         </div>
         <div class="hint">${esc(schedHint(s))}</div>
+      </div>
+      <div class="set-label">${t("s.notifyLabel")}</div>
+      <div class="set-group notify-group">
+        <div class="hint">${t("s.notifyDesc")}</div>
+        ${["dingtalk", "pushplus", "qq"].map((channel) => notificationCard(channel, (notificationStatus.length ? notificationStatus : (s.notification_status || [])).find((item) => item.channel === channel) || {})).join("")}
       </div>
       <div class="set-label">${t("s.authLabel")}</div>
       <div class="set-group">

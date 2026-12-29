@@ -1,7 +1,7 @@
 {
   "name": "zcode-switch-community",
   "private": true,
-  "version": "1.7.4",
+  "version": "1.7.5",
   "type": "module",
   "scripts": {
     "test": "node --test tests/*.test.mjs",
@@ -13,7 +13,7 @@
     "check:i18n": "node scripts/check-i18n-keys.mjs",
     "test:keepalive": "node --test src-tauri/src/keepalive/renderer.test.cjs",
     "test:login": "node scripts/test-login-session.mjs",
-    "test:claims": "node --test scripts/test-auto-claim-scheduler.mjs scripts/test-claim-result.mjs scripts/test-captcha-claim.mjs scripts/test-auto-controls.mjs",
+    "test:claims": "node --test scripts/test-auto-claim-scheduler.mjs scripts/test-claim-result.mjs scripts/test-captcha-claim.mjs scripts/test-auto-controls.mjs tests/claim-notifications.test.mjs",
     "test:flow": "node scripts/test-login-flow.mjs",
     "test:console": "node --test scripts/test-no-console-window.mjs"
   },

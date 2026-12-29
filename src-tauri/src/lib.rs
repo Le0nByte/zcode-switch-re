@@ -11,13 +11,15 @@ mod store;
 mod updater;
 mod zcrypto;
 mod keepalive;
+mod notifications;
 
 use serde_json::{json, Value};
 use std::sync::Mutex;
 use store::*;
+use notifications::CredentialVault;
 use tauri::menu::{MenuBuilder, MenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 use tauri_plugin_autostart::AutoLaunchManager;
 use tauri_plugin_dialog::DialogExt;
 
@@ -223,9 +225,219 @@ fn run_tray_action(app: AppHandle, action: String) {
     });
 }
 
+fn check_notification_window(window: &WebviewWindow, kind: notifications::NotificationWindowKind) -> Result<(), String> {
+    let url = window.url().map_err(|_| "notification window URL is unavailable".to_string())?;
+    if notifications::notification_window_allowed(window.label(), url.as_str(), kind) {
+        Ok(())
+    } else {
+        Err("notification command is not allowed for this window".to_string())
+    }
+}
+
+fn map_notification_config_error(error: notifications::ConfigError) -> String {
+    notifications::config_error_message(&error)
+}
+
+fn map_notification_vault_error(error: notifications::VaultError) -> String {
+    notifications::vault_error_message(&error)
+}
+
 #[tauri::command]
 async fn get_state() -> Result<AppState, String> {
     store::get_state(&Paths::detect())
+}
+
+#[tauri::command]
+async fn notification_status(window: WebviewWindow) -> Result<Vec<notifications::NotificationStatus>, String> {
+    check_notification_window(&window, notifications::NotificationWindowKind::Settings)?;
+    blocking(|| {
+        let paths = Paths::detect();
+        let settings = store::load_settings(&paths);
+        let vault = notifications::KeyringVault::new();
+        Ok(notifications::notification_statuses(&settings, &paths.store_dir(), &vault))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn notification_save(
+    app: AppHandle,
+    window: WebviewWindow,
+    channel: notifications::NotificationChannel,
+    credentials: notifications::NotificationCredentialInput,
+) -> Result<Vec<notifications::NotificationStatus>, String> {
+    check_notification_window(&window, notifications::NotificationWindowKind::Settings)?;
+    let result = blocking(move || {
+        let _guard = store_guard();
+        let paths = Paths::detect();
+        let vault = notifications::KeyringVault::new();
+        let mut settings = store::load_settings(&paths);
+        let existing = vault
+            .get(&channel, &paths.store_dir())
+            .map_err(map_notification_vault_error)?;
+        let merged = notifications::merge_credentials(channel, existing, credentials)
+            .map_err(map_notification_config_error)?;
+        let was_enabled = match channel {
+            notifications::NotificationChannel::DingTalk => settings.notification_dingtalk_enabled(),
+            notifications::NotificationChannel::PushPlus => settings.notification_pushplus_enabled(),
+            notifications::NotificationChannel::Qq => settings.notification_qq_enabled(),
+        };
+        if was_enabled {
+            notifications::set_channel_enabled(&mut settings, channel, false);
+            store::save_settings(&paths, &settings)?;
+        }
+        vault
+            .set(&channel, &paths.store_dir(), &merged)
+            .map_err(map_notification_vault_error)?;
+        if matches!(channel, notifications::NotificationChannel::Qq) {
+            notifications::global_qq_token_cache().clear();
+        }
+        if was_enabled {
+            notifications::set_channel_enabled(&mut settings, channel, true);
+        }
+        store::save_settings(&paths, &settings)?;
+        Ok(notifications::notification_statuses(&settings, &paths.store_dir(), &vault))
+    })
+    .await;
+    let _ = app.emit("state-changed", ());
+    result
+}
+
+#[tauri::command]
+async fn notification_set_enabled(
+    app: AppHandle,
+    window: WebviewWindow,
+    channel: notifications::NotificationChannel,
+    enabled: bool,
+) -> Result<Vec<notifications::NotificationStatus>, String> {
+    check_notification_window(&window, notifications::NotificationWindowKind::Settings)?;
+    let result = blocking(move || {
+        let _guard = store_guard();
+        let paths = Paths::detect();
+        let vault = notifications::KeyringVault::new();
+        let mut settings = store::load_settings(&paths);
+        if enabled && vault.get(&channel, &paths.store_dir()).map_err(map_notification_vault_error)?.is_none() {
+            return Err(i18n::tr("err.notify.not_configured"));
+        }
+        notifications::set_channel_enabled(&mut settings, channel, enabled);
+        store::save_settings(&paths, &settings)?;
+        if !enabled && matches!(channel, notifications::NotificationChannel::Qq) {
+            notifications::global_qq_token_cache().clear();
+        }
+        Ok(notifications::notification_statuses(&settings, &paths.store_dir(), &vault))
+    })
+    .await;
+    let _ = app.emit("state-changed", ());
+    result
+}
+
+#[tauri::command]
+async fn notification_clear(
+    app: AppHandle,
+    window: WebviewWindow,
+    channel: notifications::NotificationChannel,
+) -> Result<Vec<notifications::NotificationStatus>, String> {
+    check_notification_window(&window, notifications::NotificationWindowKind::Settings)?;
+    let result = blocking(move || {
+        let _guard = store_guard();
+        let paths = Paths::detect();
+        let vault = notifications::KeyringVault::new();
+        let mut settings = store::load_settings(&paths);
+        let clear_result = notifications::clear_channel(
+            &mut settings,
+            channel,
+            &paths.store_dir(),
+            &vault,
+            |next| store::save_settings(&paths, next),
+        );
+        if matches!(channel, notifications::NotificationChannel::Qq) {
+            notifications::global_qq_token_cache().clear();
+        }
+        clear_result.map_err(map_notification_config_error)?;
+        Ok(notifications::notification_statuses(&settings, &paths.store_dir(), &vault))
+    })
+    .await;
+    let _ = app.emit("state-changed", ());
+    result
+}
+
+#[tauri::command]
+async fn notification_test(
+    window: WebviewWindow,
+    channel: notifications::NotificationChannel,
+) -> Result<(), String> {
+    check_notification_window(&window, notifications::NotificationWindowKind::Settings)?;
+    blocking(move || {
+        let paths = Paths::detect();
+        let vault = notifications::KeyringVault::new();
+        let credentials = vault
+            .get(&channel, &paths.store_dir())
+            .map_err(map_notification_vault_error)?
+            .ok_or_else(|| i18n::tr("err.notify.not_configured"))?;
+        let message = notifications::NotificationMessage {
+            title: i18n::tr("notify.test.title"),
+            content: i18n::tr("notify.test.content"),
+        };
+        notifications::send_provider(
+            channel,
+            &credentials,
+            &message,
+            &notifications::http::UreqHttp,
+            notifications::global_qq_token_cache(),
+        )
+        .map_err(|error| notifications::notify_error_message(&error))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn notification_send_claim_summary(
+    window: WebviewWindow,
+    summary: notifications::ClaimNotificationSummary,
+) -> Result<(), String> {
+    check_notification_window(&window, notifications::NotificationWindowKind::Main)?;
+    blocking(move || {
+        if summary.success_count == 0 || summary.plan_names.is_empty() || summary.plan_names.len() > 100 {
+            return Ok(());
+        }
+        if summary.plan_names.iter().any(|name| name.trim().is_empty() || name.len() > 200) {
+            return Ok(());
+        }
+        let paths = Paths::detect();
+        let settings = store::load_settings(&paths);
+        let vault = notifications::KeyringVault::new();
+        let claimed_time = notifications::format_claim_time(summary.claimed_at);
+        let message = notifications::NotificationMessage {
+            title: "ZCode 领取成功".to_string(),
+            content: format!(
+                "成功领取：{} 个\n套餐：{}\n领取时间：{}",
+                summary.success_count,
+                summary.plan_names.join("、"),
+                if claimed_time.is_empty() {
+                    summary.claimed_at.to_string()
+                } else {
+                    claimed_time
+                },
+            ),
+        };
+        notifications::dispatch_enabled_summaries(
+            &settings,
+            &paths.store_dir(),
+            &vault,
+            &message,
+            |channel, credentials, message| {
+                notifications::send_provider(
+                    channel,
+                    credentials,
+                    message,
+                    &notifications::http::UreqHttp,
+                    notifications::global_qq_token_cache(),
+                )
+            },
+        )
+        .map_err(|error| notifications::notify_error_message(&error))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1504,6 +1716,7 @@ async fn gateway_set(
     solver_python: Option<String>,
     solver_script: Option<String>,
 ) -> Result<serde_json::Value, String> {
+    let _guard = store_guard();
     let paths = Paths::detect();
     let mut settings = store::load_settings(&paths);
     if let Some(v) = enabled {
@@ -1635,6 +1848,12 @@ pub fn run() {
             reveal_main,
             gateway_status,
             gateway_set,
+            notification_status,
+            notification_save,
+            notification_set_enabled,
+            notification_clear,
+            notification_test,
+            notification_send_claim_summary,
         ])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {

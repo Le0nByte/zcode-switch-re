@@ -1,6 +1,6 @@
 [package]
 name = "zcode-switch"
-version = "1.7.4"
+version = "1.7.5"
 description = "ZCode 账号切换器"
 license = "MIT"
 edition = "2021"
@@ -10,7 +10,7 @@ name = "zcode_switch_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build = { version = "2.7", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = ["tray-icon"] }
@@ -32,6 +32,9 @@ pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
 # 显式调用 .tls_connector(...)（见 quota::native_tls_connector）。
 ureq = { version = "2", features = ["json", "native-tls"] }
 native-tls = "0.2"
+keyring = { version = "3.6.3", default-features = false, features = ["apple-native", "windows-native", "linux-native-sync-persistent", "crypto-rust", "vendored"] }
+hmac = "0.12.1"
+url = "2.5.8"
 # PR #51 网关：跨进程文件锁（单实例网关端口互斥）
 fs2 = "0.4"
 sys-locale = "0.3"

@@ -3,6 +3,7 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { createClaimResultWaiter } from '../src/claim-result.js';
+import { createClaimNotificationRound } from '../src/claim-notifications.js';
 
 function fakeClock() {
   let now = 0;
@@ -106,6 +107,7 @@ function callerFixture(invokeImpl) {
   const context = vm.createContext({
     crypto: { randomUUID: () => `request-${++sequence}` },
     createClaimResultWaiter: options => createClaimResultWaiter({ ...options, ...clock }),
+    createClaimNotificationRoundFactory: createClaimNotificationRound,
     invoke: (command, args) => { calls.push({ command, args }); return invokeImpl(command, args, api); },
   });
   api = vm.runInContext(`${productionCaller}\n({ performClaim, accept: p => claimWaiter?.accept(p), current: () => claimWaiter })`, context);

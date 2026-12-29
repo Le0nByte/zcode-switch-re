@@ -5,6 +5,7 @@ import { createRequestQueue } from "../src/request-queue.js";
 import { createAutoClaimScheduler } from "../src/auto-claim-scheduler.js";
 import { createScheduledClaim } from "../src/claim-schedule.js";
 import { createClaimResultWaiter } from "../src/claim-result.js";
+import { createClaimNotificationRound } from "../src/claim-notifications.js";
 
 export const turn = () => new Promise(setImmediate);
 
@@ -19,6 +20,7 @@ export function harness(file, invoke, extra = {}) {
   const context = vm.createContext({
     console, URLSearchParams, crypto: { randomUUID }, createRequestQueue,
     createAutoClaimScheduler, createScheduledClaim, createClaimResultWaiter,
+    createClaimNotificationRoundFactory: createClaimNotificationRound,
     document: { getElementById: node, querySelector: node, addEventListener() {}, createElement: () => ({ remove() {} }), head: { appendChild() {} } },
     window: {}, location: { search: "?claimId=test-claim", reload() {} },
     navigator: { userAgent: "" },

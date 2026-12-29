@@ -1,5 +1,24 @@
 # Changelog
 
+## v1.7.5 (2026-12-29)
+
+### 新增
+
+- **领取成功通知**：设置中可配置钉钉群机器人、微信 PushPlus、QQ 官方机器人；支持单笔及时通知与批量/自动/定时领取汇总。
+- **通知凭证保护**：通知密钥保存在 Windows Credential Manager、macOS Keychain 或 Linux Secret Service，不进入账号备份或 `.zsb` 导出。
+
+### 修复与兼容
+
+- **Windows Rust 构建基线**：升级并锁定 `tauri-build` 2.8.1，兼容新版 Cargo 的 build 输出目录布局。
+- **QQ 推送安全与稳定性**：仅在官方令牌过期错误时刷新并重发一次；推送失败不影响领取。
+
+### 验证
+
+- `npm test`：39 passed；`npm run test:claims`：39 passed。
+- `npm run check:i18n`、`npm run test:console`、`npm run build`：通过。
+- `cargo test --lib`：172 passed、2 ignored（本机运行时需将 Windows PowerShell 目录加入 PATH）。
+- `cargo fmt --check` 与 `cargo clippy -D warnings` 仍受既有仓库格式和 lint 问题阻塞。
+
 ## v1.7.4 (2026-12-27)
 
 首个通过 GitHub Actions 全平台构建并发布的社区版本：Windows x64（安装包 / 便携版）、macOS arm64 + x64（DMG）、Linux（deb / AppImage）。

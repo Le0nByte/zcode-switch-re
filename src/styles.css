@@ -781,6 +781,15 @@ body.mac .tb-drag {
 }
 .gh-link:hover { color: var(--fg-2); text-decoration: underline; }
 
+.settings .notify-group { display: grid; gap: 12px; }
+.settings .notify-card { border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: var(--surface-2, var(--surface)); }
+.settings .notify-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.settings .notify-status { min-height: 18px; color: var(--fg-3); font-size: 11px; margin: 6px 0; }
+.settings .notify-field { display: flex; align-items: center; gap: 8px; margin: 7px 0; }
+.settings .notify-field > span { flex: 0 0 126px; color: var(--fg-2); font-size: 11px; }
+.settings .notify-field input, .settings .notify-field select { min-width: 0; flex: 1; }
+.settings .notify-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.settings .notify-group .hint { margin-top: 0; }
 .settings .hint {
   font-size: 11.5px;
   color: var(--fg-3);

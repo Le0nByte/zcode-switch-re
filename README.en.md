@@ -4,7 +4,7 @@
 
 > **Community-maintained fork**: this repository is a community-maintained fork of the upstream [pjpv/zcode-switch](https://github.com/pjpv/zcode-switch). Upstream `main` has had no new commits since 2026-09-25, and 12 pull requests went unmerged for a long time; this fork has merged all 12 pending PRs and continues maintenance here. The original project was maintained by pjpv; this fork keeps the upstream MIT license and copyright notice, see [LICENSE](./LICENSE).
 
-A Tauri 2 desktop tool for one-click switching between multiple ZCode accounts, with live quota display. Only the login identity changes — projects, sessions, settings and plugins all stay untouched.
+A Tauri 2 desktop tool for one-click switching between multiple ZCode accounts, with live quota display and claim-success notifications. Only the login identity changes — projects, sessions, settings and plugins all stay untouched.
 
 ![screenshot](docs/screenshot.png)
 
@@ -26,6 +26,7 @@ The installers are unsigned: on Windows choose "More info → Run anyway" in Sma
 - **Add accounts (sign in with the system default browser)**: complete OAuth for a new account in your system default browser (BigModel / z.ai entries), or copy the authorization link to another browser; the current login is never touched
 - **Quota display**: inline plan quota and reset time per account row, multi-plan grouping
 - **Claim promotions**: one-click claim for eligible promotions; "Auto claim" (off by default) checks and claims periodically — manual actions take priority. A weekly schedule (e.g. Friday 21:00) can grab ZCODE WEEKEND BUILD automatically, retrying for 10 minutes after the slot
+- **Claim-success notifications**: configure DingTalk, WeChat PushPlus, or an official QQ bot in Settings; receive immediate or per-round success summaries with credentials kept in the OS credential store. [Notification setup](docs/notifications.en.md)
 - **Local aggregate gateway**: schedules a multi-account quota pool and exposes an Anthropic / OpenAI dual-protocol reverse proxy (`/v1/messages`, `/v1/chat/completions`, `/v1/models`); enable it and set the port/key in Settings
 - **Encrypted import / export**: `.zsb` bundle, PBKDF2(100k) + AES-256-GCM password encryption
 - **Bilingual UI (中文 / English)**: one-click switch in Settings — main window, tray, error messages and CLI output all covered; first run follows your OS language

@@ -239,6 +239,20 @@ const ZH: &[(&str, &str)] = &[
     ("err.update.path", "安装路径异常，已取消安装"),
     ("err.update.busy", "正在安装更新"),
     ("err.update.write", "无法写入更新文件：{e}"),
+    ("err.notify.invalid_config", "通知配置无效，请检查填写内容"),
+    ("err.notify.save_failed", "通知设置保存失败"),
+    ("err.notify.clear_pending", "渠道已关闭，但凭证尚未清除，请重试"),
+    ("err.notify.vault_unavailable", "系统凭证库不可用，未使用明文文件降级"),
+    ("err.notify.vault_corrupt", "已保存的通知凭证无效，请清除后重试"),
+    ("err.notify.vault_mismatch", "通知凭证与渠道不匹配"),
+    ("err.notify.not_configured", "通知凭证尚未配置"),
+    ("err.notify.transport", "无法连接通知服务"),
+    ("err.notify.invalid_response", "通知服务返回异常"),
+    ("err.notify.rejected", "通知服务拒绝了请求（错误码 {code}）"),
+    ("err.notify.rejected_no_code", "通知服务拒绝了请求"),
+    ("err.notify.delivery_failed", "部分通知渠道发送失败"),
+    ("notify.test.title", "ZCode 测试通知"),
+    ("notify.test.content", "这是一条测试消息。"),
 ];
 
 const EN: &[(&str, &str)] = &[
@@ -422,6 +436,20 @@ const EN: &[(&str, &str)] = &[
     ("err.update.path", "The install path is not usable — installation cancelled"),
     ("err.update.busy", "An update is already being installed"),
     ("err.update.write", "Could not write the update file: {e}"),
+    ("err.notify.invalid_config", "Notification configuration is invalid; check the entered values"),
+    ("err.notify.save_failed", "Could not save notification settings"),
+    ("err.notify.clear_pending", "Channel disabled, but credentials were not cleared — try again"),
+    ("err.notify.vault_unavailable", "Secure credential storage is unavailable; no plaintext fallback was used"),
+    ("err.notify.vault_corrupt", "Saved notification credentials are invalid; clear them and try again"),
+    ("err.notify.vault_mismatch", "Notification credentials do not match the selected channel"),
+    ("err.notify.not_configured", "Notification credentials are not configured"),
+    ("err.notify.transport", "Could not reach the notification service"),
+    ("err.notify.invalid_response", "Notification service returned an invalid response"),
+    ("err.notify.rejected", "Notification service rejected the request (code {code})"),
+    ("err.notify.rejected_no_code", "Notification service rejected the request"),
+    ("err.notify.delivery_failed", "One or more notification channels failed"),
+    ("notify.test.title", "ZCode test notification"),
+    ("notify.test.content", "This is a test message."),
 ];
 
 fn table_for(lang: Lang) -> &'static [(&'static str, &'static str)] {

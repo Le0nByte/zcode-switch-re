@@ -220,6 +220,12 @@ pub struct Settings {
     pub captcha_solver_python: Option<String>,
     #[serde(default)]
     pub captcha_solver_script: Option<String>,
+    #[serde(default)]
+    pub notification_dingtalk_enabled: Option<bool>,
+    #[serde(default)]
+    pub notification_pushplus_enabled: Option<bool>,
+    #[serde(default)]
+    pub notification_qq_enabled: Option<bool>,
 }
 
 impl Settings {
@@ -254,6 +260,15 @@ impl Settings {
     }
     pub fn gateway_port(&self) -> u16 {
         self.gateway_port.unwrap_or(8718)
+    }
+    pub fn notification_dingtalk_enabled(&self) -> bool {
+        self.notification_dingtalk_enabled.unwrap_or(false)
+    }
+    pub fn notification_pushplus_enabled(&self) -> bool {
+        self.notification_pushplus_enabled.unwrap_or(false)
+    }
+    pub fn notification_qq_enabled(&self) -> bool {
+        self.notification_qq_enabled.unwrap_or(false)
     }
     pub fn auth_proxy(&self) -> Option<&str> {
         if self.auth_proxy_on.unwrap_or(false) {
