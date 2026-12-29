@@ -368,6 +368,28 @@ const actions = {
     });
   },
 
+  async exportOnePlain(id) {
+    await guard(async () => {
+      const p = await invoke("export_zcode2api_pick_path", { id });
+      if (!p.picked) { toast(t("m.exportCanceled")); return; }
+      openConfirmModal({
+        kind: "danger",
+        icon: "alert",
+        title: t("z2a.confirmTitleOne", { name: p.name }),
+        desc: t("z2a.confirmDesc", { path: esc(p.path) }),
+        yesLabel: t("z2a.confirmYes"),
+        onYes: async () => {
+          try {
+            const r = await invoke("export_zcode2api_finalize", { path: p.path, id });
+            toast(t("z2a.exportedToast", { path: r.path }), "ok", t("z2a.exportedToastDetail"));
+          } catch (e) {
+            toast(stripErr(e), "err");
+          }
+        },
+      });
+    });
+  },
+
   async launch() {
     await guard(async () => {
       await invoke("launch_zcode");
@@ -500,6 +522,7 @@ const actions = {
       { label: t("acct.menu.rename"), icon: "pen", onclick: () => actions.rename(id) },
       { label: t("acct.menu.update"), icon: "refresh", onclick: () => actions.updateFromLive(id) },
       { label: t("acct.menu.export"), icon: "export", onclick: () => actions.exportOne(id) },
+      { label: t("acct.menu.exportPlain"), icon: "lockOpen", onclick: () => actions.exportOnePlain(id) },
       "-",
       { label: t("acct.menu.delete"), icon: "x", danger: true, onclick: () => actions.delete(id) },
     ], anchor);

@@ -28,7 +28,7 @@ The installers are unsigned: on Windows choose "More info → Run anyway" in Sma
 - **Claim promotions**: one-click claim for eligible promotions; "Auto claim" (off by default) checks and claims periodically — manual actions take priority. A weekly schedule (e.g. Friday 21:00) can grab ZCODE WEEKEND BUILD automatically, retrying for 10 minutes after the slot
 - **Claim-success notifications**: configure DingTalk, WeChat PushPlus, or an official QQ bot in Settings; receive immediate or per-round success summaries with credentials kept in the OS credential store. [Notification setup](docs/notifications.en.md)
 - **Local aggregate gateway**: schedules a multi-account quota pool and exposes an Anthropic / OpenAI dual-protocol reverse proxy (`/v1/messages`, `/v1/chat/completions`, `/v1/models`); enable it and set the port/key in Settings
-- **Encrypted import / export**: `.zsb` bundle, PBKDF2(100k) + AES-256-GCM password encryption
+- **Encrypted import / export + zcode2api plaintext export**: `.zsb` bundle with PBKDF2(100k) + AES-256-GCM password encryption; optionally export a zcode2api-compatible plaintext `.json` after a danger confirmation (written directly by the backend; it contains credentials usable as-is — keep it safe and delete it promptly)
 - **Bilingual UI (中文 / English)**: one-click switch in Settings — main window, tray, error messages and CLI output all covered; first run follows your OS language
 - **In-app updates**: the main window notices a new version; download and install from Settings
 - **Tray / autostart / CLI automation**
@@ -61,7 +61,7 @@ All 12 upstream PRs that had been unmerged for a long time are now merged here. 
 - **No account loss**: the current login is auto-preserved before switching if not yet saved; file writes go through a temp file + atomic rename
 - **Path traversal protection**: account id whitelist (`[A-Za-z0-9-]`); delete/read cannot escape the account store directory
 - **Encrypted export**: PBKDF2-HMAC-SHA256 (100k iterations) + AES-256-GCM, random salt/nonce; wrong password simply fails, no plaintext traces
-- **Credentials decrypted locally only**: decryption is used solely to display username/email; export files are password-encrypted
+- **Credentials decrypted locally only**: decryption is used solely to display username/email and to generate a zcode2api plaintext export after your explicit confirmation; plaintext exports are written directly by the backend to the chosen file, never returned to the UI or logged — delete them after import
 - **Update verification**: in-app updates download only from this repository's GitHub Releases ([7Dt3V5TmzAtfur/zcode-switch-community](https://github.com/7Dt3V5TmzAtfur/zcode-switch-community)) and check the published SHA-256 before installing or opening the package
 
 ## CLI
@@ -76,6 +76,8 @@ zcode-switch.exe --cli switch --id <id> [--force] [--restart|--no-restart] [--ho
 zcode-switch.exe --cli kill
 zcode-switch.exe --cli export --id <id> --out <a.zsb>
 zcode-switch.exe --cli export-all --out <all.zsb>
+zcode-switch.exe --cli export-zcode2api --id <id> --out <account.zcode2api.json>   # zcode2api plaintext file, no password
+zcode-switch.exe --cli export-all-zcode2api --out <accounts.zcode2api.json>        # zcode2api plaintext file, no password
 zcode-switch.exe --cli import --file <file.zsb>
 zcode-switch.exe --cli rename|delete|update|behavior|setpath|launch
 zcode-switch.exe --cli gateway [--on|--off] [--port N] [--key K]
@@ -86,7 +88,7 @@ zcode-switch.exe --cli health
 zcode-switch.exe --cli --lang en state              # English output (--lang takes a space-separated value, works anywhere in the command line; defaults to the GUI/system language)
 ```
 
-CLI password (export / import): prefer the `ZSW_PASSWORD` environment variable (keeps it out of process lists and command history); `--password <password>` also works.
+CLI password (export / import): prefer the `ZSW_PASSWORD` environment variable (keeps it out of process lists and command history); `--password <password>` also works. `export-zcode2api` / `export-all-zcode2api` write a zcode2api plaintext `.json` and require no password; the file contains credentials that can sign in or be used directly — keep it safe and delete it promptly.
 
 ## FAQ
 

@@ -771,7 +771,7 @@ body.mac .tb-drag {
 .settings .sched-line select:focus { outline: none; border-color: var(--accent-line); }
 .settings .sched-line select option { background: var(--surface); color: var(--fg); }
 .settings .sched-line input.sched-time { flex: 0 0 112px; }
-.lib-row { display: flex; gap: 8px; padding: 9px 0; }
+.lib-row { display: flex; flex-wrap: wrap; gap: 8px; padding: 9px 0; }
 .lib-row .btn-ghost { flex: 1; }
 .gh-row { margin-top: 14px; }
 .gh-link {

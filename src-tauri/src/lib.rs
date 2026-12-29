@@ -12,6 +12,7 @@ mod updater;
 mod zcrypto;
 mod keepalive;
 mod notifications;
+mod zcode2api;
 
 use serde_json::{json, Value};
 use std::sync::Mutex;
@@ -1546,6 +1547,68 @@ async fn export_all_finalize(path: String, password: String) -> Result<serde_jso
 }
 
 #[tauri::command]
+async fn export_zcode2api_pick_path(app: AppHandle, id: String) -> Result<serde_json::Value, String> {
+    let acc = load_account(&Paths::detect(), &id)?;
+    let default_name = format!("{}.zcode2api.json", sanitize_filename(&acc.name));
+    let picked = app
+        .dialog()
+        .file()
+        .add_filter(i18n::tr("dialog.zcode2api_json"), &["json"])
+        .set_file_name(&default_name)
+        .blocking_save_file();
+    let Some(fp) = picked else {
+        return Ok(json!({ "picked": false }));
+    };
+    let path = fp
+        .into_path()
+        .map_err(|e| i18n::trf("err.path.invalid", &[("e", &e.to_string())]))?;
+    Ok(json!({ "picked": true, "path": path.to_string_lossy(), "name": acc.name }))
+}
+
+#[tauri::command]
+async fn export_zcode2api_finalize(
+    path: String,
+    id: String,
+) -> Result<serde_json::Value, String> {
+    let paths = Paths::detect();
+    let acc = load_account(&paths, &id)?;
+    zcode2api::export_to_path(std::path::Path::new(&path), std::slice::from_ref(&acc), &paths.home)?;
+    Ok(json!({ "saved": true, "path": path, "count": 1 }))
+}
+
+#[tauri::command]
+async fn export_all_zcode2api_pick_path(app: AppHandle) -> Result<serde_json::Value, String> {
+    let accounts = list_accounts(&Paths::detect())?;
+    if accounts.is_empty() {
+        return Err(i18n::tr("err.export.empty"));
+    }
+    let picked = app
+        .dialog()
+        .file()
+        .add_filter(i18n::tr("dialog.zcode2api_json"), &["json"])
+        .set_file_name("zcode-accounts.zcode2api.json")
+        .blocking_save_file();
+    let Some(fp) = picked else {
+        return Ok(json!({ "picked": false }));
+    };
+    let path = fp
+        .into_path()
+        .map_err(|e| i18n::trf("err.path.invalid", &[("e", &e.to_string())]))?;
+    Ok(json!({ "picked": true, "path": path.to_string_lossy(), "count": accounts.len() }))
+}
+
+#[tauri::command]
+async fn export_all_zcode2api_finalize(path: String) -> Result<serde_json::Value, String> {
+    let paths = Paths::detect();
+    let accounts = list_accounts(&paths)?;
+    if accounts.is_empty() {
+        return Err(i18n::tr("err.export.empty_short"));
+    }
+    zcode2api::export_to_path(std::path::Path::new(&path), &accounts, &paths.home)?;
+    Ok(json!({ "saved": true, "path": path, "count": accounts.len() }))
+}
+
+#[tauri::command]
 async fn import_pick_files(app: AppHandle) -> Result<serde_json::Value, String> {
     let picked = app
         .dialog()
@@ -1823,6 +1886,10 @@ pub fn run() {
             export_finalize,
             export_all_pick_path,
             export_all_finalize,
+            export_zcode2api_pick_path,
+            export_zcode2api_finalize,
+            export_all_zcode2api_pick_path,
+            export_all_zcode2api_finalize,
             import_pick_files,
             import_sealed,
             preview_import,

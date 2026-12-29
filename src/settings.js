@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
-import { esc, toast, openPwModal, openMenu, installDelegation, dismissSplash } from "./ui.js";
+import { esc, toast, openPwModal, openConfirmModal, openMenu, installDelegation, dismissSplash } from "./ui.js";
 import { ic } from "./icons.js";
 import { init, t, lang, localeTag, stripErr } from "./i18n.js";
 import { bindUpdateProgress, checkAppUpdate, confirmAndInstall } from "./update.js";
@@ -187,6 +187,28 @@ const actions = {
       const p = await invoke("export_all_pick_path");
       if (!p.picked) { toast(t("m.exportCanceled")); return; }
       openPwModal({ mode: "exportAll", path: p.path, count: p.count, onDone: () => actions.refresh() });
+    });
+  },
+
+  async exportAllPlain() {
+    await guard(async () => {
+      const p = await invoke("export_all_zcode2api_pick_path");
+      if (!p.picked) { toast(t("m.exportCanceled")); return; }
+      openConfirmModal({
+        kind: "danger",
+        icon: "alert",
+        title: t("z2a.confirmTitleAll", { count: p.count }),
+        desc: t("z2a.confirmDesc", { path: esc(p.path) }),
+        yesLabel: t("z2a.confirmYes"),
+        onYes: async () => {
+          try {
+            const r = await invoke("export_all_zcode2api_finalize", { path: p.path });
+            toast(t("z2a.exportedAllToast", { count: r.count }), "ok", r.path);
+          } catch (e) {
+            toast(stripErr(e), "err");
+          }
+        },
+      });
     });
   },
 
@@ -521,6 +543,7 @@ function render() {
         <div class="lib-row">
           <button class="btn-ghost has-ic" click="actions.importFiles()">${ic("import", 14)} ${t("s.importBtn")}</button>
           <button class="btn-ghost has-ic" click="actions.exportAll()" ${s.accounts.length ? "" : "disabled"}>${ic("exportAll", 14)} ${t("s.exportAllBtn")}</button>
+          <button class="btn-ghost has-ic" click="actions.exportAllPlain()" ${s.accounts.length ? "" : "disabled"}>${ic("lockOpen", 14)} ${t("s.exportAllPlainBtn")}</button>
         </div>
       </div>
       <div class="set-label">${t("s.updateLabel")}</div>

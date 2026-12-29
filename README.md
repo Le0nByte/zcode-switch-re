@@ -28,7 +28,7 @@ Tauri 2 桌面工具：在多个 ZCode 账号之间一键切换，自动显示�
 - **活动领取**：可领套餐一键领取；「自动领取」开关（默认关）定时自动检测并领取，手动操作优先；支持每周定时（如周五 21:00）自动抢 ZCODE WEEKEND BUILD，错过时刻后 10 分钟内重试
 - **领取成功通知**：可在设置中配置钉钉、微信 PushPlus、QQ 官方机器人，领取成功后发送单笔或轮次汇总；凭证保存在系统凭证库。[通知配置说明](docs/notifications.md)
 - **本地聚合网关**：多账号额度池统一调度，提供 Anthropic / OpenAI 双协议反代（`/v1/messages`、`/v1/chat/completions`、`/v1/models`）；设置页配置开关、端口与访问密钥
-- **加密导入导出**：`.zsb` 捆绑包，PBKDF2(100k) + AES-256-GCM 口令加密
+- **加密导入导出 + zcode2api 明文导出**：`.zsb` 捆绑包使用 PBKDF2(100k) + AES-256-GCM 口令加密；另可在危险确认后导出兼容 zcode2api 的明文 `.json`（直接由后端写入，文件含可直接使用的凭据，请妥善保管并及时删除）
 - **中英双语**：设置里一键切换 中文 / English，主窗、托盘、错误提示、CLI 输出全覆盖；首次运行按系统语言自动选择
 - **应用内更新**：发现新版本时主窗口会提示，也可在设置里下载并安装
 - **托盘 / 开机自启 / CLI 自动化**
@@ -61,7 +61,7 @@ Tauri 2 桌面工具：在多个 ZCode 账号之间一键切换，自动显示�
 - **防丢号**：切换前自动保全未入库登录；文件写入走临时文件 + 原子 rename
 - **路径穿越防护**：账号 id 白名单（`[A-Za-z0-9-]`），删除/读取均不可逃出账号库目录
 - **加密导出**：PBKDF2-HMAC-SHA256（100k 迭代）+ AES-256-GCM，随机 salt/nonce；错密码即失败，无明文痕迹
-- **凭据只在本地解密**：凭据解密仅用于显示用户名/邮箱；导出文件凭口令加密
+- **凭据只在本地解密**：凭据解密仅用于显示用户名/邮箱和生成经你明确确认的 zcode2api 明文导出；明文导出由后端直接写入所选文件，不返回界面、不写日志，导入后请及时删除
 - **更新包校验**：应用内更新只下载本仓库（[7Dt3V5TmzAtfur/zcode-switch-community](https://github.com/7Dt3V5TmzAtfur/zcode-switch-community)）GitHub Releases 的安装包，核对随发布附带的 SHA-256 后才安装或打开
 
 ## CLI
@@ -76,6 +76,8 @@ zcode-switch.exe --cli switch --id <id> [--force] [--restart|--no-restart] [--ho
 zcode-switch.exe --cli kill
 zcode-switch.exe --cli export --id <id> --out <a.zsb>
 zcode-switch.exe --cli export-all --out <all.zsb>
+zcode-switch.exe --cli export-zcode2api --id <id> --out <account.zcode2api.json>   # zcode2api 明文文件，无需密码
+zcode-switch.exe --cli export-all-zcode2api --out <accounts.zcode2api.json>        # zcode2api 明文文件，无需密码
 zcode-switch.exe --cli import --file <file.zsb>
 zcode-switch.exe --cli rename|delete|update|behavior|setpath|launch
 zcode-switch.exe --cli gateway [--on|--off] [--port N] [--key K]
@@ -86,7 +88,7 @@ zcode-switch.exe --cli health
 zcode-switch.exe --cli --lang en state              # 英文输出（--lang 空格传值、可置于任意位置；默认跟 GUI 语言/系统语言）
 ```
 
-CLI 密码（export / import）：优先环境变量 `ZSW_PASSWORD`（不出现在进程列表和命令历史），也可 `--password <密码>`。
+CLI 密码（export / import）：优先环境变量 `ZSW_PASSWORD`（不出现在进程列表和命令历史），也可 `--password <密码>`。`export-zcode2api` / `export-all-zcode2api` 输出 zcode2api 明文 `.json`，不需要密码；文件包含可直接登录/使用的凭据，请妥善保管并及时删除。
 
 ## 常见问题
 

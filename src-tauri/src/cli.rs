@@ -37,6 +37,43 @@ fn err(e: &str) -> String {
     serde_json::to_string_pretty(&json!({ "ok": false, "error": e })).unwrap()
 }
 
+fn zcode2api_export(paths: &Paths, rest: &[String]) -> (String, i32) {
+    let (Some(id), Some(out_path)) = (flag(rest, "--id"), flag(rest, "--out")) else {
+        return (err(&crate::i18n::tr("cli.usage.export_zcode2api")), 2);
+    };
+    let acc = match load_account(paths, &id) {
+        Ok(a) => a,
+        Err(e) => return (err(&e), 1),
+    };
+    match crate::zcode2api::export_to_path(
+        std::path::Path::new(&out_path),
+        std::slice::from_ref(&acc),
+        &paths.home,
+    ) {
+        Ok(()) => (ok(json!({ "out": out_path, "encrypted": false, "count": 1 })), 0),
+        Err(e) => (err(&e), 1),
+    }
+}
+
+fn zcode2api_export_all(paths: &Paths, rest: &[String]) -> (String, i32) {
+    let Some(out_path) = flag(rest, "--out") else {
+        return (err(&crate::i18n::tr("cli.usage.export_all_zcode2api")), 2);
+    };
+    let accounts = match list_accounts(paths) {
+        Ok(a) => a,
+        Err(e) => return (err(&e), 1),
+    };
+    if accounts.is_empty() {
+        return (err(&crate::i18n::tr("err.export.empty_short")), 1);
+    }
+    let count = accounts.len();
+    match crate::zcode2api::export_to_path(std::path::Path::new(&out_path), &accounts, &paths.home)
+    {
+        Ok(()) => (ok(json!({ "out": out_path, "encrypted": false, "count": count })), 0),
+        Err(e) => (err(&e), 1),
+    }
+}
+
 pub fn run(args: &[String]) -> (String, i32) {
     let mut lang_override: Option<crate::i18n::Lang> = None;
     let args: Vec<String> = {
@@ -330,6 +367,8 @@ pub fn run(args: &[String]) -> (String, i32) {
                 Err(e) => return (err(&e), 1),
             }
         }
+        "export-zcode2api" => return zcode2api_export(&paths, rest),
+        "export-all-zcode2api" => return zcode2api_export_all(&paths, rest),
         "import" => {
             let Some(file) = flag(rest, "--file") else {
                 return (err(&crate::i18n::tr("cli.usage.import")), 2);
@@ -440,4 +479,147 @@ pub fn run(args: &[String]) -> (String, i32) {
         }
     };
     (out, 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::Account;
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    use base64::Engine;
+    use serde_json::{json, Value};
+    use uuid::Uuid;
+
+    fn temp_paths() -> Paths {
+        let root = std::env::temp_dir().join(format!("zsw-cli-z2a-{}", Uuid::new_v4()));
+        let paths = Paths {
+            home: root.clone(),
+            data_root: root,
+        };
+        paths.ensure_dirs().unwrap();
+        paths
+    }
+
+    fn jwt(user_id: &str) -> String {
+        let payload = URL_SAFE_NO_PAD.encode(json!({ "user_id": user_id }).to_string());
+        format!("header.{payload}.sig")
+    }
+
+    fn zai_account(id: &str, name: &str, user_id: &str, token: &str) -> Account {
+        Account {
+            id: id.into(),
+            name: name.into(),
+            created_at: String::new(),
+            updated_at: String::new(),
+            hash: String::new(),
+            credentials: json!({
+                "zcodejwttoken": jwt(user_id),
+                "oauth:active_provider": "zai",
+                "oauth:zai:access_token": token,
+            }),
+            config: None,
+            virtual_device_mid: None,
+            virtual_arms_uid: None,
+        }
+    }
+
+    fn broken_account(id: &str, name: &str) -> Account {
+        Account {
+            id: id.into(),
+            name: name.into(),
+            created_at: String::new(),
+            updated_at: String::new(),
+            hash: String::new(),
+            credentials: json!({ "oauth:active_provider": "zai" }),
+            config: None,
+            virtual_device_mid: None,
+            virtual_arms_uid: None,
+        }
+    }
+
+    #[test]
+    fn cli_export_zcode2api_single_writes_transfer_file_without_password() {
+        let paths = temp_paths();
+        let out = paths.home.join("single.zcode2api.json");
+        save_account(&paths, &zai_account("acct-1", "CLI Acct", "user-cli", "access-secret-123")).unwrap();
+        let args = vec![
+            "--id".into(),
+            "acct-1".into(),
+            "--out".into(),
+            out.to_string_lossy().to_string(),
+        ];
+        let (stdout, code) = zcode2api_export(&paths, &args);
+        assert_eq!(code, 0, "stdout={stdout}");
+        let v: Value = serde_json::from_str(&stdout).unwrap();
+        assert_eq!(v["ok"], true);
+        assert_eq!(v["encrypted"], false);
+        assert_eq!(v["count"], 1);
+        assert_eq!(v["out"], out.to_string_lossy().as_ref());
+        assert!(!stdout.contains("access-secret-123"));
+        let saved: Value = serde_json::from_str(&fs::read_to_string(&out).unwrap()).unwrap();
+        assert_eq!(saved["format"], "zcode2api-accounts");
+        assert_eq!(saved["version"], 1);
+        assert_eq!(saved["accounts"][0]["tokens"]["oauth_access"], "access-secret-123");
+        assert_eq!(saved["accounts"][0]["family"], "zai");
+        let _ = fs::remove_dir_all(&paths.home);
+    }
+
+    #[test]
+    fn cli_export_all_zcode2api_writes_all_accounts() {
+        let paths = temp_paths();
+        let out = paths.home.join("all.zcode2api.json");
+        save_account(&paths, &zai_account("acct-a", "A", "user-a", "token-a")).unwrap();
+        save_account(&paths, &zai_account("acct-b", "B", "user-b", "token-b")).unwrap();
+        let args = vec!["--out".into(), out.to_string_lossy().to_string()];
+        let (stdout, code) = zcode2api_export_all(&paths, &args);
+        assert_eq!(code, 0, "stdout={stdout}");
+        let v: Value = serde_json::from_str(&stdout).unwrap();
+        assert_eq!(v["ok"], true);
+        assert_eq!(v["encrypted"], false);
+        assert_eq!(v["count"], 2);
+        assert!(!stdout.contains("token-a") && !stdout.contains("token-b"));
+        let saved: Value = serde_json::from_str(&fs::read_to_string(&out).unwrap()).unwrap();
+        assert_eq!(saved["accounts"].as_array().unwrap().len(), 2);
+        let _ = fs::remove_dir_all(&paths.home);
+    }
+
+    #[test]
+    fn cli_zcode2api_export_requires_id_and_out() {
+        let paths = temp_paths();
+        let (stdout, code) = zcode2api_export(&paths, &[]);
+        assert_eq!(code, 2);
+        let v: Value = serde_json::from_str(&stdout).unwrap();
+        assert_eq!(v["ok"], false);
+        assert!(v["error"].as_str().unwrap().contains("export-zcode2api"));
+
+        let (stdout, code) = zcode2api_export(&paths, &["--id".into(), "acct".into()]);
+        assert_eq!(code, 2);
+        assert_eq!(serde_json::from_str::<Value>(&stdout).unwrap()["ok"], false);
+
+        let (stdout, code) = zcode2api_export_all(&paths, &[]);
+        assert_eq!(code, 2);
+        let v: Value = serde_json::from_str(&stdout).unwrap();
+        assert_eq!(v["ok"], false);
+        assert!(v["error"].as_str().unwrap().contains("export-all-zcode2api"));
+        let _ = fs::remove_dir_all(&paths.home);
+    }
+
+    #[test]
+    fn cli_zcode2api_failed_batch_leaves_target_unchanged() {
+        let paths = temp_paths();
+        let out = paths.home.join("target.json");
+        fs::write(&out, "sentinel").unwrap();
+        save_account(&paths, &zai_account("good", "Good CLI", "user-good", "good-token")).unwrap();
+        save_account(&paths, &broken_account("bad", "Broken CLI Account")).unwrap();
+        let args = vec!["--out".into(), out.to_string_lossy().to_string()];
+        let (stdout, code) = zcode2api_export_all(&paths, &args);
+        assert_eq!(code, 1);
+        let v: Value = serde_json::from_str(&stdout).unwrap();
+        assert_eq!(v["ok"], false);
+        let message = v["error"].as_str().unwrap();
+        assert!(message.contains("Broken CLI Account"), "error={message}");
+        assert!(!message.contains("good-token"), "error leaked token: {message}");
+        assert_eq!(fs::read_to_string(&out).unwrap(), "sentinel");
+        let _ = fs::remove_dir_all(&paths.home);
+    }
 }
