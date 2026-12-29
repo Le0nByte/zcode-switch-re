@@ -233,6 +233,7 @@ export const en = {
   "s.notifyLabel": "Notifications",
   "s.notifyDesc": "Send successful claims to enabled channels; notification failures never affect claiming",
   "s.notifyConfigured": "Configured",
+  "s.notifySavedPlaceholder": "Saved (leave blank to keep)",
   "s.notifyUnavailable": "Secure credential store unavailable",
   "s.notifyEnabled": "Enable notifications",
   "s.notifyDingTalk": "DingTalk group bot",

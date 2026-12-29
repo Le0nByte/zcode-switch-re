@@ -233,6 +233,7 @@ export const zh = {
   "s.notifyLabel": "消息通知",
   "s.notifyDesc": "领取成功后发送到已启用的通知渠道；通知失败不会影响领取",
   "s.notifyConfigured": "已配置",
+  "s.notifySavedPlaceholder": "已保存（留空保持不变）",
   "s.notifyUnavailable": "系统凭证库不可用",
   "s.notifyEnabled": "启用通知",
   "s.notifyDingTalk": "钉钉群机器人",

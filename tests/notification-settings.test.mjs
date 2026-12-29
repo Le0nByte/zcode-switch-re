@@ -27,13 +27,13 @@ function loadSettings({ invokeImpl = async () => ({}), statuses = [], inputs = {
     t: (key, data) => data ? `${key}:${JSON.stringify(data)}` : key,
     init() {}, lang: () => "zh", localeTag: () => "zh-CN", stripErr: String,
     esc: (value) => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;"),
-    ic: () => "", toast() {}, openPwModal() {}, openMenu() {}, installDelegation() {}, dismissSplash() {},
+    ic: () => "", toast() {}, openPwModal() {}, openMenu() {}, installDelegation() {}, dismissSplash() {}, confirm: () => true,
     nextOccurrence: () => Date.now() + 1000, parseTime: () => ({ hours: 21, minutes: 0 }),
     checkAppUpdate: async () => null, bindUpdateProgress() {}, confirmAndInstall() {},
   });
   let source = readFileSync(new URL("../src/settings.js", import.meta.url), "utf8")
-    .replace(/^import .*;\r?\n/gm, "")
-    .slice(0, readFileSync(new URL("../src/settings.js", import.meta.url), "utf8").lastIndexOf("(async () => {"));
+    .replace(/^import .*;\r?\n/gm, "");
+  source = source.slice(0, source.lastIndexOf("(async () => {"));
   vm.runInContext(source, context, { filename: "settings.js" });
   return { app, calls, context, statuses };
 }
@@ -116,4 +116,111 @@ test("unconfigured_qq_still_defaults_to_direct_message", async () => {
   vm.runInContext(`state = ${JSON.stringify(baseState(status))}; render()`, context);
   assert.match(app.innerHTML, /<select class="notify-qq-target"><option value="c2c">/);
   assert.doesNotMatch(app.innerHTML, /s\.notifyQqKeepTarget/);
+});
+
+test("configured_fields_show_saved_placeholder_without_secret_values", () => {
+  const status = [{ channel: "pushplus", enabled: true, configured: true, available: true }];
+  const { app, context } = loadSettings({ statuses: status });
+  vm.runInContext(`state = ${JSON.stringify(baseState(status))}; render()`, context);
+  assert.match(app.innerHTML, /placeholder="s\.notifySavedPlaceholder"/);
+  assert.doesNotMatch(app.innerHTML, /value="[^"]*(token|secret|webhook)/i);
+});
+
+test("toggle_on_with_entered_fields_saves_then_enables", async () => {
+  const channel = "pushplus";
+  const status = [{ channel, enabled: false, configured: false, available: true }];
+  const input = { value: "entered-token" };
+  const saveStatus = [{ ...status[0], configured: true }];
+  const enabledStatus = [{ ...status[0], configured: true, enabled: true }];
+  const { context, calls } = loadSettings({
+    statuses: status,
+    inputs: { ".notify-pushplus-token": input },
+    invokeImpl: async (name) => name === "notification_save" ? saveStatus : enabledStatus,
+  });
+  vm.runInContext(`notificationStatus = ${JSON.stringify(status)}; state = ${JSON.stringify(baseState(status))}; actions.toggleNotification('pushplus')`, context);
+  await new Promise(setImmediate);
+  assert.deepEqual(calls.map(({ name }) => name), ["notification_save", "notification_set_enabled"]);
+  assert.equal(calls[0].args.credentials.token, "entered-token");
+  assert.equal(calls[1].args.enabled, true);
+});
+
+test("toggle_on_for_configured_channel_with_blank_fields_preserves_and_enables", async () => {
+  const status = [{ channel: "dingtalk", enabled: false, configured: true, available: true }];
+  const input = { value: "" };
+  const { context, calls } = loadSettings({
+    statuses: status,
+    inputs: {
+      ".notify-dingtalk-webhook": input,
+      ".notify-dingtalk-secret": { value: "" },
+    },
+    invokeImpl: async (name) => name === "notification_save" ? status : [{ ...status[0], enabled: true }],
+  });
+  vm.runInContext(`notificationStatus = ${JSON.stringify(status)}; state = ${JSON.stringify(baseState(status))}; actions.toggleNotification('dingtalk')`, context);
+  await new Promise(setImmediate);
+  assert.deepEqual(calls.map(({ name }) => name), ["notification_save", "notification_set_enabled"]);
+  assert.equal(calls[0].args.credentials.webhookUrl, "");
+  assert.equal(calls[1].args.enabled, true);
+});
+
+test("toggle_off_does_not_save_entered_form_values", async () => {
+  const status = [{ channel: "pushplus", enabled: true, configured: true, available: true }];
+  const input = { value: "draft-token" };
+  const { context, calls } = loadSettings({
+    statuses: status,
+    inputs: { ".notify-pushplus-token": input },
+    invokeImpl: async (name) => [{ ...status[0], enabled: name === "notification_set_enabled" ? false : true }],
+  });
+  vm.runInContext(`notificationStatus = ${JSON.stringify(status)}; state = ${JSON.stringify(baseState(status))}; actions.toggleNotification('pushplus')`, context);
+  await new Promise(setImmediate);
+  assert.deepEqual(calls.map(({ name }) => name), ["notification_set_enabled"]);
+  assert.equal(calls[0].args.enabled, false);
+});
+
+test("save_does_not_rerender_or_clear_entered_fields", async () => {
+  const status = [{ channel: "pushplus", enabled: false, configured: true, available: true }];
+  const input = { value: "typed-token" };
+  const { app, context, calls } = loadSettings({
+    statuses: status,
+    inputs: { ".notify-pushplus-token": input },
+    invokeImpl: async () => status,
+  });
+  vm.runInContext(`state = ${JSON.stringify(baseState(status))}; actions.saveNotification('pushplus')`, context);
+  await new Promise(setImmediate);
+  assert.equal(calls[0].name, "notification_save");
+  assert.equal(input.value, "typed-token");
+  assert.equal(app.innerHTML, "");
+});
+
+test("toggle_on_failure_resyncs_statuses_without_clearing_entered_fields", async () => {
+  const status = [{ channel: "pushplus", enabled: false, configured: false, available: true }];
+  const input = { value: "typed-token" };
+  const { context, calls } = loadSettings({
+    statuses: status,
+    inputs: { ".notify-pushplus-token": input },
+    invokeImpl: async (name) => {
+      if (name === "notification_save") throw new Error("invalid config");
+      if (name === "notification_status") return status;
+      return {};
+    },
+  });
+  vm.runInContext(`notificationStatus = ${JSON.stringify(status)}; state = ${JSON.stringify(baseState(status))}; actions.toggleNotification('pushplus')`, context);
+  await new Promise(setImmediate);
+  assert.deepEqual(calls.map(({ name }) => name), ["notification_save", "notification_status"]);
+  assert.equal(input.value, "typed-token");
+});
+
+test("clear_removes_entered_fields_and_rerenders", async () => {
+  const status = [{ channel: "pushplus", enabled: true, configured: true, available: true }];
+  const cleared = [{ channel: "pushplus", enabled: false, configured: false, available: true }];
+  const input = { value: "typed-token" };
+  const { app, context, calls } = loadSettings({
+    statuses: status,
+    inputs: { ".notify-pushplus-token": input },
+    invokeImpl: async (name) => name === "notification_clear" ? cleared : status,
+  });
+  vm.runInContext(`state = ${JSON.stringify(baseState(status))}; actions.clearNotification('pushplus')`, context);
+  await new Promise(setImmediate);
+  assert.equal(calls[0].name, "notification_clear");
+  assert.equal(input.value, "");
+  assert.notEqual(app.innerHTML, "");
 });

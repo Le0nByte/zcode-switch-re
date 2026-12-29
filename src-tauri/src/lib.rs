@@ -261,13 +261,12 @@ async fn notification_status(window: WebviewWindow) -> Result<Vec<notifications:
 
 #[tauri::command]
 async fn notification_save(
-    app: AppHandle,
     window: WebviewWindow,
     channel: notifications::NotificationChannel,
     credentials: notifications::NotificationCredentialInput,
 ) -> Result<Vec<notifications::NotificationStatus>, String> {
     check_notification_window(&window, notifications::NotificationWindowKind::Settings)?;
-    let result = blocking(move || {
+    blocking(move || {
         let _guard = store_guard();
         let paths = Paths::detect();
         let vault = notifications::KeyringVault::new();
@@ -298,20 +297,17 @@ async fn notification_save(
         store::save_settings(&paths, &settings)?;
         Ok(notifications::notification_statuses(&settings, &paths.store_dir(), &vault))
     })
-    .await;
-    let _ = app.emit("state-changed", ());
-    result
+    .await
 }
 
 #[tauri::command]
 async fn notification_set_enabled(
-    app: AppHandle,
     window: WebviewWindow,
     channel: notifications::NotificationChannel,
     enabled: bool,
 ) -> Result<Vec<notifications::NotificationStatus>, String> {
     check_notification_window(&window, notifications::NotificationWindowKind::Settings)?;
-    let result = blocking(move || {
+    blocking(move || {
         let _guard = store_guard();
         let paths = Paths::detect();
         let vault = notifications::KeyringVault::new();
@@ -326,19 +322,16 @@ async fn notification_set_enabled(
         }
         Ok(notifications::notification_statuses(&settings, &paths.store_dir(), &vault))
     })
-    .await;
-    let _ = app.emit("state-changed", ());
-    result
+    .await
 }
 
 #[tauri::command]
 async fn notification_clear(
-    app: AppHandle,
     window: WebviewWindow,
     channel: notifications::NotificationChannel,
 ) -> Result<Vec<notifications::NotificationStatus>, String> {
     check_notification_window(&window, notifications::NotificationWindowKind::Settings)?;
-    let result = blocking(move || {
+    blocking(move || {
         let _guard = store_guard();
         let paths = Paths::detect();
         let vault = notifications::KeyringVault::new();
@@ -356,9 +349,7 @@ async fn notification_clear(
         clear_result.map_err(map_notification_config_error)?;
         Ok(notifications::notification_statuses(&settings, &paths.store_dir(), &vault))
     })
-    .await;
-    let _ = app.emit("state-changed", ());
-    result
+    .await
 }
 
 #[tauri::command]
