@@ -1,5 +1,31 @@
 # Changelog
 
+## v1.7.6 (2026-12-29)
+
+### 新增
+
+- **zcode2api 明文导出**：账号菜单「导出账号（zcode2api 明文）」、设置 → 账号库「导出全部（zcode2api 明文）」以及 CLI `export-zcode2api --id <id> --out <file.json>` / `export-all-zcode2api --out <file.json>`，在危险确认后输出可直接导入 zcode2api 的 `zcode2api-accounts` v1 JSON；原加密 `.zsb` 导出与导入保持不变。
+  - 支持 `zai`、`bigmodel`、`zai_cn`（含关联 BigModel）凭据映射；`enc:v1` 凭据自动解密，`enc:v2` / 无法解密 / 身份不一致 / 字段越界 / 缺少必需 token 时整批失败并指出账号，不写半成品。
+  - 明文只由 Rust 后端原子写入用户选择的 `.json`，不返回前端、不写日志；Unix 下权限尽量限制为 0600；单批 1–10000 个账号、文件不超过 30 MiB。
+- **发布流水线**：macOS 改为单个 arm64 任务内顺序构建 arm64 与 x64 DMG，避免同时调度两个 macOS 任务时原生构建排队超时被取消。
+
+### 修复
+
+- **通知设置交互**：填写通知配置后可直接打开渠道开关（先保存再启用），不需要先点保存；保存后原地更新状态，不再重绘设置页并清空刚输入的内容；已配置字段显示占位提示且不回显密钥。
+
+### 验证
+
+- `npm test`：53 passed；`npm run check:i18n`：438 键；`npm run test:console`、`npm run build`：通过。
+- `cargo test --lib`：189 passed、2 ignored（本机 GNU 工具链需将 Windows PowerShell 与 mingw64 目录加入 PATH）。
+- 本机 `cargo build` 在 GNU 链接阶段受既有环境限制（`export ordinal too large`）未完成二进制实跑；CLI 子命令通过 Rust 单元测试覆盖参数与输出，发布构建由 GitHub Actions 流水线验证。
+- `cargo fmt --check` 与 `cargo clippy -D warnings` 仍受既有仓库格式与 lint 问题阻塞。
+
+### 提交记录
+
+- `e781d97` feat: 支持导出 zcode2api 明文账号文件
+- `5b3d3d1` fix(notify): 填写配置后直接启用并保留表单输入
+- `d2b17a2` fix(ci): macOS 双架构改为单任务顺序构建
+
 ## v1.7.5 (2026-12-29)
 
 ### 新增
