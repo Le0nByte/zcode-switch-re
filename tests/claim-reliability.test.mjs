@@ -68,6 +68,9 @@ test("scheduled_claim_ignores_prior_auto_cooldown_and_claims", async () => {
   assert.equal(log.args.event.scope, "scheduled");
   assert.equal(log.args.event.claimed, 1);
   assert.equal(log.args.event.needsManual, false);
+  assert.equal(log.args.event.accounts[0].account, "Private A");
+  assert.equal(log.args.event.accounts[0].outcome, "claimed");
+  assert.deepEqual(Array.from(log.args.event.accounts[0].claimed), [PLAN.name]);
 });
 
 test("scheduled_retry_recovers_after_transient_preview_failure", async () => {
@@ -86,6 +89,7 @@ test("scheduled_retry_recovers_after_transient_preview_failure", async () => {
   const log1 = fixture.calls.filter(({ command }) => command === "log_claim_event").at(-1);
   assert.equal(log1.args.event.scope, "scheduled");
   assert.ok(log1.args.event.errors.some((e) => /429/.test(e.error || "")));
+  assert.equal(log1.args.event.accounts[0].outcome, "preview_error");
   assert.ok(fixture.run("autoClaimCooldown['account-a'] > Date.now()"));
 
   const second = await fixture.run("autoClaimTick({ scheduled: true, attempt: 1 })");
@@ -109,6 +113,7 @@ test("scheduled_round_marks_interactive_captcha_as_manual_needed", async () => {
   const log = fixture.calls.filter(({ command }) => command === "log_claim_event").at(-1);
   assert.equal(log.args.event.needsManual, true);
   assert.equal(log.args.event.errors[0].code, "interactive");
+  assert.equal(log.args.event.accounts[0].outcome, "manual_required");
 });
 
 test("external_claim_detected_from_quota_refresh_shows_toast_and_notifies", async () => {
