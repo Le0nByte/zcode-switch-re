@@ -29,6 +29,7 @@ const quotaRequests = new Map();
 const previewRequests = new Map();
 const eligibilityRequests = new Map();
 const claimFailures = {};
+const observedPlans = new Map();
 let claimAllRunning = false;
 const REFRESH_CLAIM_COOLDOWN_MS = 60_000;
 let refreshClaim = { running: false, done: 0, total: 0, cooldownUntil: 0 };
@@ -103,6 +104,41 @@ async function guard(fn) {
   }
 }
 
+function logClaimEvent(event) {
+  invoke("log_claim_event", { event }).catch(() => {});
+}
+
+function quotaPlanNames(data) {
+  return (Array.isArray(data?.plans) ? data.plans : [])
+    .map((plan) => String(plan?.name || plan?.tier || "").trim())
+    .filter(Boolean);
+}
+
+function rememberObservedPlans(id, names) {
+  let known = observedPlans.get(id);
+  if (!known) {
+    known = new Set();
+    observedPlans.set(id, known);
+  }
+  for (const name of names) {
+    const clean = String(name || "").trim();
+    if (clean) known.add(clean);
+  }
+  return known;
+}
+
+function notifyExternalClaim(id, plans) {
+  const names = plans.slice(0, 100);
+  toast(t("m.claimExternalDetected", {
+    name: accountName(id),
+    plans: names.join(t("common.listSep")),
+  }), "ok", t("m.claimExternalDetectedDetail"));
+  invoke("notification_send_claim_summary", {
+    summary: { successCount: names.length, planNames: names, claimedAt: Date.now() },
+  }).catch((error) => toast(t("s.notifyFailed", { err: stripErr(error) }), "warn"));
+  loadClaimPreview(id).then(() => { if (!uiLocked()) render(); });
+}
+
 function loadAcctQuota(id, priority = true) {
   if (quotaRequests.has(id)) {
     if (priority) request(`quota:${id}`, () => {}, true);
@@ -114,7 +150,19 @@ function loadAcctQuota(id, priority = true) {
   const work = request(`quota:${id}`, async () => {
   try {
     const data = await invoke("get_account_quota", { id });
+    const names = quotaPlanNames(data);
+    let known = observedPlans.get(id);
+    let fresh = [];
+    if (!known) {
+      observedPlans.set(id, new Set(names));
+    } else {
+      fresh = names.filter((name) => !known.has(name));
+      rememberObservedPlans(id, names);
+    }
     acctQuota[id] = { data, err: null, busy: false };
+    if (fresh.length && !claimActive && !claimAllRunning && !autoClaimRunning) {
+      notifyExternalClaim(id, fresh);
+    }
   } catch (e) {
     acctQuota[id] = { data: cur.data, err: stripErr(e), busy: false };
   }
@@ -755,21 +803,30 @@ function autoClaimCooldownFor(r) {
 
 async function autoClaimTick(options = {}) {
   const scheduled = !!options.scheduled;
+  const attempt = Number(options.attempt) || 0;
   const active = () => scheduled || !!state?.auto_claim;
-  if (!active() || autoClaimRunning) return { claimed: 0, plans: 0, skipped: 0 };
-  if (claimActive || claimAllRunning || refreshClaim.running) return { claimed: 0, plans: 0, skipped: 0 };
+  const emptyResult = () => ({ claimed: 0, plans: 0, skipped: 0, needsManual: false });
+  if (!active() || autoClaimRunning) return emptyResult();
+  if (claimActive || claimAllRunning || refreshClaim.running) {
+    if (scheduled) logClaimEvent({ scope: "scheduled", attempt, claimed: 0, plans: 0, skipped: 0, needsManual: false, busy: true, errors: [] });
+    return emptyResult();
+  }
+  // A routine auto-claim round may have cooled an account down minutes before
+  // the weekly slot. The scheduled slot gets its own clean attempt window.
   const ids = (state.accounts || [])
     .map((a) => a.id)
-    .filter((id) => (autoClaimCooldown[id] ?? 0) <= Date.now());
+    .filter((id) => scheduled || (autoClaimCooldown[id] ?? 0) <= Date.now());
   if (!ids.length) {
     if ((state.accounts || []).some((a) => (claimable[a.id]?.plans || []).length > 0)) {
       lastAutoRound = { at: Date.now(), claimed: 0, skipped: 0, cooldownAll: true };
     }
-    return { claimed: 0, plans: 0, skipped: 0 };
+    if (scheduled) logClaimEvent({ scope: "scheduled", attempt, claimed: 0, plans: 0, skipped: 0, needsManual: false, cooldownAll: true, errors: [] });
+    return emptyResult();
   }
   autoClaimRunning = true; claimActive = true; autoAbortRequested = false;
   const round = createClaimNotificationRound();
-  let roundClaimed = 0, roundSkipped = 0, plansSeen = 0;
+  let roundClaimed = 0, roundSkipped = 0, plansSeen = 0, roundNeedsManual = false;
+  const roundErrors = [];
   if (!uiLocked()) render();
   try {
     for (const id of ids) {
@@ -783,6 +840,7 @@ async function autoClaimTick(options = {}) {
         claimable[id] = { plans: [], err: String(e), busy: false };
         autoClaimCooldown[id] = Date.now() + AUTO_CLAIM_INTERVAL_MS;
         roundSkipped++;
+        roundErrors.push({ account: accountName(id), stage: "preview", error: stripErr(e).slice(0, 300) });
         continue;
       }
       plansSeen += (claimable[id]?.plans || []).length;
@@ -800,14 +858,18 @@ async function autoClaimTick(options = {}) {
           r = await performClaim(id, plan, true, AUTO_CLAIM_WAIT_MS, (outcome) => round.add(outcome));
         } catch (e) {
           autoClaimCooldown[id] = Date.now() + AUTO_CLAIM_INTERVAL_MS;
+          roundErrors.push({ account: accountName(id), stage: "claim", error: stripErr(e).slice(0, 300) });
           break;
         }
         if (!r) {
           autoClaimCooldown[id] = Date.now() + AUTO_CLAIM_INTERVAL_MS;
+          roundErrors.push({ account: accountName(id), stage: "claim", error: "timeout" });
           break;
         }
         if (r.ok === false) {
+          if (r.code === "interactive") roundNeedsManual = true;
           autoClaimCooldown[id] = autoClaimCooldownFor(r);
+          roundErrors.push({ account: accountName(id), stage: "claim", code: r.code ?? null, message: String(r.message ?? "").slice(0, 300) });
           break;
         }
         gotAny = true; roundClaimed++;
@@ -824,15 +886,25 @@ async function autoClaimTick(options = {}) {
     autoClaimRunning = false; claimActive = false;
     if (state?.auto_claim || scheduled) lastAutoRound = { at: Date.now(), claimed: roundClaimed, skipped: roundSkipped, scheduled };
     if (!uiLocked()) render();
+    if (scheduled || roundClaimed > 0 || roundErrors.length) {
+      logClaimEvent({ scope: scheduled ? "scheduled" : "auto", attempt, claimed: roundClaimed, plans: plansSeen, skipped: roundSkipped, needsManual: roundNeedsManual, errors: roundErrors });
+    }
   }
-  return { claimed: roundClaimed, plans: plansSeen, skipped: roundSkipped };
+  return { claimed: roundClaimed, plans: plansSeen, skipped: roundSkipped, needsManual: roundNeedsManual };
 }
 
-async function scheduledClaimRound(attempt = 0) {
+let scheduledFinalWarnSlot = null;
+async function scheduledClaimRound(attempt = 0, ctx = {}) {
   if (attempt === 0) toast(t("m.schedClaimStart"), "ok", t("m.schedClaimStartDetail"));
-  const result = await autoClaimTick({ scheduled: true });
-  if (result.claimed > 0) toast(t("m.schedClaimDone", { n: result.claimed }), "ok");
-  else if (result.plans > 0) toast(t("m.schedClaimManual"), "warn");
+  const result = await autoClaimTick({ scheduled: true, attempt });
+  const manual = result?.needsManual === true
+    || (result?.needsManual === undefined && Number(result?.plans) > 0);
+  if (Number(result?.claimed) > 0) toast(t("m.schedClaimDone", { n: result.claimed }), "ok");
+  else if (manual) toast(t("m.schedClaimManual"), "warn");
+  else if (ctx?.finalAttempt && scheduledFinalWarnSlot !== ctx?.slot) {
+    scheduledFinalWarnSlot = ctx?.slot;
+    toast(t("m.schedClaimNoResult"), "warn");
+  }
   return result;
 }
 
@@ -1608,6 +1680,7 @@ listen("claim://result", (ev) => {
     toast(t("m.claimFailed", { name: p.accountName, msg }), "err");
   } else {
     delete claimFailures[p.accountId];
+    if (p.planName) rememberObservedPlans(p.accountId, [p.planName]);
     const bits = [];
     const now = p.serverTime || Date.now();
     if (p.startsAt && p.startsAt > now) bits.push(t("m.claimStartsAt", { time: new Date(p.startsAt).toLocaleString(localeTag(), { hour12: false }) }));

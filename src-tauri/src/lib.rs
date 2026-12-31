@@ -698,6 +698,16 @@ async fn claim_captcha_submit(
 }
 
 #[tauri::command]
+async fn log_claim_event(event: Value) -> Result<(), String> {
+    let body = serde_json::to_string(&event).map_err(|e| e.to_string())?;
+    if !event.is_object() || body.len() > 16 * 1024 {
+        return Err("invalid claim event".into());
+    }
+    store::append_claim_event(&Paths::detect(), &event);
+    Ok(())
+}
+
+#[tauri::command]
 async fn claim_cancel(app: AppHandle, claim_id: String) -> Result<(), String> {
     take_pending_claim(&claim_id);
     close_captcha_window(&app, &claim_id);
@@ -1870,6 +1880,7 @@ pub fn run() {
             claim_captcha_config,
             claim_captcha_submit,
             claim_cancel,
+            log_claim_event,
             oauth_providers,
             oauth_begin,
             oauth_cancel,

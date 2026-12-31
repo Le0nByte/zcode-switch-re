@@ -133,15 +133,21 @@ export function createScheduledClaim({
           await sleep(Math.min(busyRetryMs, Math.max(0, windowEnd - now())));
           continue;
         }
-        const result = await runRound(attempt);
+        const result = await runRound(attempt, {
+          slot,
+          windowEnd,
+          finalAttempt: now() + retryIntervalMs >= windowEnd,
+        });
         lastResult = result ?? null;
         attempt += 1;
         const claimed = Number(result?.claimed) || 0;
         const plans = Number(result?.plans) || 0;
         if (claimed > 0) break;
-        // Claimable but not claimed usually means manual verification is needed;
-        // retrying the whole round would not help.
-        if (plans > 0) break;
+        // Older callers only report plans; explicit needsManual distinguishes
+        // interactive verification from transient/rate-limit failures.
+        const needsManual = result?.needsManual === true
+          || (result?.needsManual === undefined && plans > 0);
+        if (needsManual) break;
         if (now() >= windowEnd) break;
         await sleep(Math.min(retryIntervalMs, Math.max(0, windowEnd - now())));
       }

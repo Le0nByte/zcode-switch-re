@@ -1383,6 +1383,24 @@ pub fn append_operation_audit(paths: &Paths, operation: &str, detail: &Value) {
     }
 }
 
+pub fn append_claim_event(paths: &Paths, event: &Value) {
+    let _ = fs::create_dir_all(paths.store_dir());
+    let audit_path = paths.store_dir().join("claim-events.jsonl");
+    let line = serde_json::to_string(&json!({
+        "at": Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
+        "event": event,
+    }))
+    .unwrap_or_default();
+    use std::io::Write;
+    if let Ok(mut file) = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(audit_path)
+    {
+        let _ = writeln!(file, "{line}");
+    }
+}
+
 pub fn record_quota_snapshot(paths: &Paths, account_id: &str, overview: &Value) {
     let _ = fs::create_dir_all(paths.store_dir());
     let history_path = paths.store_dir().join("quota-history.jsonl");
@@ -2780,6 +2798,27 @@ mod store_safety_tests {
         let preserved = auto_preserve(&paths, &[], "target-hash").unwrap();
         assert!(preserved.is_none());
         assert!(list_accounts(&paths).unwrap().is_empty());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn appends_claim_events_without_overwriting() {
+        let root = env::temp_dir().join(format!("zsw-claim-log-{}", Uuid::new_v4()));
+        let paths = Paths {
+            home: root.clone(),
+            data_root: root.clone(),
+        };
+        paths.ensure_dirs().unwrap();
+        append_claim_event(&paths, &json!({"scope":"scheduled","claimed":0,"errors":[]}));
+        append_claim_event(&paths, &json!({"scope":"auto","claimed":1,"needsManual":false}));
+        let raw = fs::read_to_string(paths.store_dir().join("claim-events.jsonl")).unwrap();
+        let rows: Vec<Value> = raw.lines().map(|line| serde_json::from_str(line).unwrap()).collect();
+        assert_eq!(rows.len(), 2);
+        assert!(rows[0]["at"].as_str().unwrap().contains(':'));
+        assert_eq!(rows[0]["event"]["scope"], "scheduled");
+        assert_eq!(rows[0]["event"]["claimed"], 0);
+        assert_eq!(rows[1]["event"]["scope"], "auto");
+        assert_eq!(rows[1]["event"]["claimed"], 1);
         let _ = fs::remove_dir_all(root);
     }
 

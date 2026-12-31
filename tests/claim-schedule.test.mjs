@@ -119,6 +119,34 @@ test('no-plan rounds retry only inside the recovery window', async (t) => {
   assert.equal(h.scheduler.getStatus().nextAt, slot + WEEK_MS);
 });
 
+test('transient failure with plans still reported retries inside window when not manual', async (t) => {
+  const slot = fridayAt(21, 0);
+  const calls = [];
+  const h = makeScheduler(slot - 60_000, async (attempt, ctx) => {
+    calls.push({ attempt, ctx });
+    return { claimed: 0, plans: 1, needsManual: false };
+  }, { retryWindowMs: 5_000, retryIntervalMs: 1_000 });
+  t.after(() => h.scheduler.dispose());
+  h.scheduler.configure({ enabled: true, weekday: 5, time: '21:00' });
+  await h.clock.advance(60_000 + 5_000);
+  assert.ok(calls.length >= 5, `expected retries, got ${calls.length}`);
+  assert.ok(calls.every(({ at, ctx }) => ctx?.slot === slot && ctx?.windowEnd === slot + 5_000));
+  assert.ok(calls.some(({ ctx }) => ctx?.finalAttempt));
+});
+
+test('explicit manual-needed result stops retries immediately', async (t) => {
+  const slot = fridayAt(21, 0);
+  const calls = [];
+  const h = makeScheduler(slot - 60_000, async () => {
+    calls.push(h.now());
+    return { claimed: 0, plans: 1, needsManual: true };
+  }, { retryWindowMs: 10 * 60_000, retryIntervalMs: 1_000 });
+  t.after(() => h.scheduler.dispose());
+  h.scheduler.configure({ enabled: true, weekday: 5, time: '21:00' });
+  await h.clock.advance(10 * 60_000);
+  assert.equal(calls.length, 1);
+});
+
 test('claimable-but-unclaimed round stops retries (manual verification)', async (t) => {
   const slot = fridayAt(21, 0);
   const calls = [];
