@@ -1,5 +1,28 @@
 # Changelog
 
+## v1.7.7 (2027-01-01)
+
+### 修复
+
+- **自动领取遇限流不再中途停住**：遇到 HTTP 429 时按 3 秒、8 秒、15 秒退避并在当前轮次重试，不再一次 429 就把账号冷却 10 分钟并跳过剩余账号。
+- **定时领取可靠性**：定时窗口不再被此前自动领取留下的账号冷却整批跳过；限流和临时网络错误会在 10 分钟窗口内继续重试，只有真正需要人工验证码时才停止，并在窗口结束前给出明确提示。
+- **ZCode 客户端手动领取也能显示**：刷新额度检测到账号出现新的已领套餐时，会显示领取提示并调用已配置的通知渠道，同时避免应用内领取触发重复通知。
+- **领取执行日志**：新增 `~/.zcode-switch/claim-events.jsonl`，记录每轮以及每个账号的执行结果（`no_plan` / `preview_error` / `claimed` / `manual_required` / `claim_failed` / `claim_timeout` 等）、429 重试次数、冷却账号与错误摘要；不记录任何 token。
+- **调度健壮性**：自动领取与定时领取共用逐账号日志和失败结果字段，便于后续核对“为什么只领了一部分”。
+
+### 验证
+
+- `npm test`：65 passed；`npm run test:claims`：39 passed；`npm run check:i18n`：441 键；`npm run test:console`、`npm run build`：通过。
+- `cargo test --lib`：190 passed、2 ignored（本机 GNU 工具链需将 Windows PowerShell 与 mingw64 目录加入 PATH）。
+- 本机 `cargo build` 在 GNU 链接阶段受既有环境限制（`export ordinal too large`）未完成二进制实跑；发布构建由 GitHub Actions 流水线验证。
+- `cargo fmt --check` 与 `cargo clippy -D warnings` 仍受既有仓库格式与 lint 问题阻塞。
+
+### 提交记录
+
+- `a7e051d` fix(claim): 自动领取遇 429 退避重试
+- `13272eb` fix(claim): 记录每账号领取执行明细
+- `f7809a6` fix(claim): 修复定时领取重试并提示外部领取
+
 ## v1.7.6 (2026-12-29)
 
 ### 新增
