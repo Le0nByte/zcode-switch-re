@@ -49,6 +49,7 @@ const AUTO_CLAIM_INTERVAL_MS = 10 * 60 * 1000;
 const AUTO_CLAIM_WAIT_MS = 45_000;
 const AUTO_CLAIM_PER_ACCOUNT_CAP = 5;
 const AUTO_CLAIM_ACCT_GAP_MS = 5_000;
+const RATE_LIMIT_BACKOFF_MS = [3_000, 8_000, 15_000];
 const AUTO_ABORT_WAIT_MS = 90_000;
 let autoClaimRunning = false;
 let autoClaimCooldown = {};
@@ -139,6 +140,14 @@ function notifyExternalClaim(id, plans) {
   loadClaimPreview(id).then(() => { if (!uiLocked()) render(); });
 }
 
+function isRateLimited(message) {
+  return /(?:HTTP\s*429\b|\b429\b|too many requests|rate.?limit)/i.test(String(message || ""));
+}
+
+function pause(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 function loadAcctQuota(id, priority = true) {
   if (quotaRequests.has(id)) {
     if (priority) request(`quota:${id}`, () => {}, true);
@@ -208,6 +217,20 @@ function refreshEligibility(id) {
   }).finally(() => eligibilityRequests.delete(id));
   eligibilityRequests.set(id, work);
   return work;
+}
+
+async function refreshEligibilityWithBackoff(id, detail) {
+  for (let retries = 0; ; retries++) {
+    try {
+      return await refreshEligibility(id);
+    } catch (e) {
+      const message = stripErr(e);
+      if (retries >= RATE_LIMIT_BACKOFF_MS.length || !isRateLimited(message)) throw e;
+      detail.rateLimitRetries = (detail.rateLimitRetries || 0) + 1;
+      detail.lastError = message.slice(0, 300);
+      await pause(RATE_LIMIT_BACKOFF_MS[retries]);
+    }
+  }
 }
 
 let claimWaiter = null;
@@ -844,7 +867,7 @@ async function autoClaimTick(options = {}) {
       roundAccounts.push(detail);
       claimable[id] = { ...(claimable[id] || {}), busy: true };
       try {
-        await refreshEligibility(id);
+        await refreshEligibilityWithBackoff(id, detail);
       } catch (e) {
         claimable[id] = { plans: [], err: String(e), busy: false };
         autoClaimCooldown[id] = Date.now() + AUTO_CLAIM_INTERVAL_MS;
@@ -861,6 +884,7 @@ async function autoClaimTick(options = {}) {
       if (!uiLocked()) render();
       let attempts = 0;
       let progressed = true;
+      let claimRateRetries = 0;
       while (progressed && attempts < AUTO_CLAIM_PER_ACCOUNT_CAP) {
         if (autoAbortRequested || !active()) break;
         attempts++;
@@ -871,9 +895,19 @@ async function autoClaimTick(options = {}) {
         try {
           r = await performClaim(id, plan, true, AUTO_CLAIM_WAIT_MS, (outcome) => round.add(outcome));
         } catch (e) {
+          const message = stripErr(e);
+          if (isRateLimited(message) && claimRateRetries < RATE_LIMIT_BACKOFF_MS.length) {
+            detail.rateLimitRetries = (detail.rateLimitRetries || 0) + 1;
+            detail.lastError = message.slice(0, 300);
+            await pause(RATE_LIMIT_BACKOFF_MS[claimRateRetries]);
+            claimRateRetries += 1;
+            progressed = true;
+            detail.outcome = "pending";
+            continue;
+          }
           autoClaimCooldown[id] = Date.now() + AUTO_CLAIM_INTERVAL_MS;
           detail.outcome = "claim_error";
-          detail.error = stripErr(e).slice(0, 300);
+          detail.error = message.slice(0, 300);
           roundErrors.push({ account: accountName(id), stage: "claim", error: detail.error });
           break;
         }
@@ -885,11 +919,21 @@ async function autoClaimTick(options = {}) {
           break;
         }
         if (r.ok === false) {
+          const message = String(r.message ?? "");
+          if ((r.code === 429 || isRateLimited(message)) && claimRateRetries < RATE_LIMIT_BACKOFF_MS.length) {
+            detail.rateLimitRetries = (detail.rateLimitRetries || 0) + 1;
+            detail.lastError = message.slice(0, 300);
+            await pause(RATE_LIMIT_BACKOFF_MS[claimRateRetries]);
+            claimRateRetries += 1;
+            progressed = true;
+            detail.outcome = "pending";
+            continue;
+          }
           if (r.code === "interactive") roundNeedsManual = true;
           autoClaimCooldown[id] = autoClaimCooldownFor(r);
           detail.outcome = r.code === "interactive" ? "manual_required" : "claim_failed";
           detail.code = r.code ?? null;
-          detail.message = String(r.message ?? "").slice(0, 300);
+          detail.message = message.slice(0, 300);
           roundErrors.push({ account: accountName(id), stage: "claim", code: r.code ?? null, message: detail.message });
           break;
         }

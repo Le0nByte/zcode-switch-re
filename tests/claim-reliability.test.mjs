@@ -78,7 +78,7 @@ test("scheduled_retry_recovers_after_transient_preview_failure", async () => {
   const fixture = mainFixture({
     refreshImpl: async () => {
       previewRound += 1;
-      if (previewRound === 1) throw new Error("preview 请求失败 HTTP 429");
+      if (previewRound === 1) throw new Error("preview 请求失败 network error");
       return { plans: [PLAN] };
     },
   });
@@ -88,7 +88,7 @@ test("scheduled_retry_recovers_after_transient_preview_failure", async () => {
   assert.equal(fixture.calls.filter(({ command }) => command === "claim_start").length, 0);
   const log1 = fixture.calls.filter(({ command }) => command === "log_claim_event").at(-1);
   assert.equal(log1.args.event.scope, "scheduled");
-  assert.ok(log1.args.event.errors.some((e) => /429/.test(e.error || "")));
+  assert.ok(log1.args.event.errors.some((e) => /network/.test(e.error || "")));
   assert.equal(log1.args.event.accounts[0].outcome, "preview_error");
   assert.ok(fixture.run("autoClaimCooldown['account-a'] > Date.now()"));
 
@@ -165,6 +165,91 @@ test("internal_claim_quota_refresh_does_not_send_duplicate_external_notification
   const pushes = fixture.calls.filter(({ command }) => command === "notification_send_claim_summary");
   assert.equal(pushes.length, 1);
   assert.ok(!fixture.toasts.some(([msg]) => String(msg).startsWith("m.claimExternalDetected")));
+});
+
+test("rate_limit_detection_matches_http_429_only", () => {
+  const fixture = mainFixture();
+  assert.equal(fixture.run('isRateLimited("preview 请求失败 HTTP 429: ")'), true);
+  assert.equal(fixture.run('isRateLimited("领取请求失败 HTTP 429: Too Many Requests")'), true);
+  assert.equal(fixture.run('isRateLimited("代码 1005 今日额度已用完")'), false);
+  assert.equal(fixture.run('isRateLimited("account 14290 not found")'), false);
+});
+
+test("auto_claim_retries_preview_429_with_backoff_and_claims", async () => {
+  let previewCalls = 0;
+  const fixture = mainFixture({
+    refreshImpl: async () => {
+      previewCalls += 1;
+      if (previewCalls === 1) throw new Error("preview 请求失败 HTTP 429: ");
+      return { plans: [PLAN] };
+    },
+  });
+  const result = await fixture.run("autoClaimTick()");
+  assert.equal(result.claimed, 1);
+  assert.equal(previewCalls, 2);
+  assert.equal(fixture.calls.filter(({ command }) => command === "claim_refresh").length, 2);
+  assert.equal(fixture.calls.filter(({ command }) => command === "claim_start").length, 1);
+  const log = fixture.calls.filter(({ command }) => command === "log_claim_event").at(-1);
+  assert.equal(log.args.event.accounts[0].outcome, "claimed");
+  assert.equal(log.args.event.accounts[0].rateLimitRetries, 1);
+  assert.equal(log.args.event.errors.length, 0);
+});
+
+test("auto_claim_retries_claim_submission_429_then_succeeds", async () => {
+  let startCalls = 0;
+  const fixture = mainFixture({
+    startImpl: (args, _calls, f) => {
+      startCalls += 1;
+      const listener = f.listeners.get("claim://result");
+      if (startCalls === 1) {
+        listener({
+          payload: {
+            accountId: args.id,
+            claimId: args.claimId,
+            ok: false,
+            code: -1,
+            message: "领取请求失败 HTTP 429: ",
+          },
+        });
+      } else {
+        listener({
+          payload: {
+            accountId: args.id,
+            claimId: args.claimId,
+            planName: PLAN.name,
+            serverTime: 1_700_000_000_000,
+          },
+        });
+      }
+      return {};
+    },
+  });
+  const result = await fixture.run("autoClaimTick()");
+  assert.equal(result.claimed, 1);
+  assert.equal(startCalls, 2);
+  assert.equal(fixture.calls.filter(({ command }) => command === "claim_start").length, 2);
+  const log = fixture.calls.filter(({ command }) => command === "log_claim_event").at(-1);
+  assert.equal(log.args.event.accounts[0].outcome, "claimed");
+  assert.equal(log.args.event.accounts[0].rateLimitRetries, 1);
+  assert.equal(fixture.calls.filter(({ command }) => command === "notification_send_claim_summary").length, 1);
+});
+
+test("auto_claim_exhausted_preview_429_logs_retries_and_error", async () => {
+  let previewCalls = 0;
+  const fixture = mainFixture({
+    refreshImpl: async () => {
+      previewCalls += 1;
+      throw new Error("preview 请求失败 HTTP 429: ");
+    },
+  });
+  const result = await fixture.run("autoClaimTick()");
+  assert.equal(result.claimed, 0);
+  assert.equal(previewCalls, 4);
+  const log = fixture.calls.filter(({ command }) => command === "log_claim_event").at(-1);
+  assert.equal(log.args.event.accounts[0].outcome, "preview_error");
+  assert.equal(log.args.event.accounts[0].rateLimitRetries, 3);
+  assert.ok(log.args.event.errors.some((e) => /429/.test(e.error || "")));
+  assert.ok(fixture.run("autoClaimCooldown['account-a'] > Date.now()"));
 });
 
 test("initial_quota_baseline_with_existing_plan_does_not_notify_external_claim", async () => {
